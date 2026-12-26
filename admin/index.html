@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YTqW3UWDF//6RkqPFQTD2HLlkzjr88rn8GX/ZiERAWs=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://firestore.googleapis.com https://firebaseremoteconfig.googleapis.com https://firebaserules.googleapis.com https://fcm.googleapis.com https://analyticsdata.googleapis.com https://analyticsadmin.googleapis.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gjwA3siHibk9FbSnc9CiiCJDKNze+s3cL5k/5WRSMLE=' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://firestore.googleapis.com https://firebaseremoteconfig.googleapis.com https://firebaserules.googleapis.com https://fcm.googleapis.com https://analyticsdata.googleapis.com https://analyticsadmin.googleapis.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Mine Flow İdarə</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M8 2h48l6 6v48l-6 6H8l-6-6V8z' fill='%232E2925'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle'%3E%E2%9B%8F%3C/text%3E%3C/svg%3E">
 <style>
@@ -2059,6 +2059,8 @@ const GA_DATA = 'https://analyticsdata.googleapis.com/v1beta/', GA_ADMIN = 'http
 const gaProp = () => String(DATA.gaProperty || local.get('gaProperty', '') || '').replace(/\D/g, '');
 const gaRun = (body, kind = 'runReport') => gapi(`${GA_DATA}properties/${gaProp()}:${kind}`, { body });
 const gaRows = r => (r.rows || []).map(x => [...(x.dimensionValues || []).map(v => v.value), ...(x.metricValues || []).map(v => +v.value)]);
+// the retention cohort: first opened 31-37 days ago (a cohort takes real dates only, not '37daysAgo')
+const cohortRange = () => ({ startDate: fmtDate(Date.now() - 37 * DAY), endDate: fmtDate(Date.now() - 31 * DAY) });
 const gaDay = s => `${s.slice(4, 6)}-${s.slice(6, 8)}`;
 async function statsGA(box) {
   if (!gaProp()) {
@@ -2101,7 +2103,7 @@ async function statsGA(box) {
     .then(r => { const v = r.rows && r.rows[0] ? r.rows[0].metricValues.map(m => +m.value) : [0, 0, 0, 0, 0], cur = (r.metadata && r.metadata.currencyCode) || 'USD', m = x => x.toLocaleString('az-AZ', { maximumFractionDigits: 2 }) + ' ' + cur;
       clear(parts.rev, el('dl', { class: 'kv' }, el('dt', null, 'Alışlar'), el('dd', null, m(v[0])), el('dt', null, 'Reklam (AdMob bağlıdırsa)'), el('dd', null, m(v[1])), el('dt', null, 'Cəmi'), el('dd', null, el('b', null, m(v[2]))), el('dt', null, 'Alış edən / alış'), el('dd', null, `${num(v[3])} / ${num(v[4])}`)),
         el('p', { class: 'tiny muted' }, `Son ${D} gün, Google Analytics-in gördüyü qədər. Dəqiq rəqəm Play Console › Maliyyə hesabatlarındadır.`)); }).catch(e => bad(parts.rev, e));
-  gaRun({ dimensions: [{ name: 'cohort' }, { name: 'cohortNthDay' }], metrics: [{ name: 'cohortActiveUsers' }], cohortSpec: { cohorts: [{ name: 'c', dimension: 'firstSessionDate', dateRange: { startDate: '37daysAgo', endDate: '31daysAgo' } }], cohortsRange: { granularity: 'DAILY', startOffset: 0, endOffset: 30 } } })
+  gaRun({ dimensions: [{ name: 'cohort' }, { name: 'cohortNthDay' }], metrics: [{ name: 'cohortActiveUsers' }], cohortSpec: { cohorts: [{ name: 'c', dimension: 'firstSessionDate', dateRange: cohortRange() }], cohortsRange: { granularity: 'DAILY', startOffset: 0, endOffset: 30 } } })
     .then(r => {
       const rows = gaRows(r), d0 = (rows.find(x => +x[1] === 0) || [0, 0, 0])[2] || 0, at = n => (rows.find(x => +x[1] === n) || [0, 0, 0])[2] || 0;
       clear(parts.ret, d0 ? el('div', null, el('div', { class: 'kpis' }, [1, 3, 7, 14, 30].map(n => el('div', { class: 'kpi' + (n === 1 ? ' good' : '') }, el('b', null, Math.round(at(n) / d0 * 100) + '%'), el('span', null, `${n}-ci gün`)))),
@@ -2170,7 +2172,7 @@ async function rulesPublish() {
 }
 const idxKey = x => `${x.collectionGroup}|${x.queryScope || 'COLLECTION'}|${x.fields.filter(f => f.fieldPath !== '__name__').map(f => f.fieldPath + ':' + (f.order || f.arrayConfig)).join(',')}`;
 async function indexesDeployed() {
-  const r = await gapi(`${IDX_URL}/-/indexes?pageSize=200`);
+  const r = await gapi(`${IDX_URL}/-/indexes`);
   return (r.indexes || []).map(i => ({ collectionGroup: i.name.split('/collectionGroups/')[1].split('/')[0], queryScope: i.queryScope, fields: i.fields || [], state: i.state, name: i.name }));
 }
 
@@ -2379,7 +2381,7 @@ async function exportGA() {
     daily: [{ dateRanges: month, dimensions: m('date'), metrics: m('activeUsers', 'newUsers', 'sessions', 'averageSessionDuration'), orderBys: [{ dimension: { dimensionName: 'date' } }] }],
     versions: [top('appVersion', 'activeUsers', 50)], countries: [top('countryId', 'activeUsers', 250)], events: [top('eventName', 'eventCount', 200)],
     revenue: [{ dateRanges: month, metrics: m('purchaseRevenue', 'totalAdRevenue', 'totalRevenue', 'totalPurchasers', 'ecommercePurchases') }],
-    retention: [{ dimensions: m('cohort', 'cohortNthDay'), metrics: m('cohortActiveUsers'), cohortSpec: { cohorts: [{ name: 'c', dimension: 'firstSessionDate', dateRange: { startDate: '37daysAgo', endDate: '31daysAgo' } }], cohortsRange: { granularity: 'DAILY', startOffset: 0, endOffset: 30 } } }],
+    retention: [{ dimensions: m('cohort', 'cohortNthDay'), metrics: m('cohortActiveUsers'), cohortSpec: { cohorts: [{ name: 'c', dimension: 'firstSessionDate', dateRange: cohortRange() }], cohortsRange: { granularity: 'DAILY', startOffset: 0, endOffset: 30 } } }],
     levels: [{ dateRanges: month, dimensions: m('customEvent:level', 'customEvent:mode', 'eventName'), metrics: m('eventCount', 'totalUsers'), limit: 50000,
       dimensionFilter: { filter: { fieldName: 'eventName', inListFilter: { values: ['level_start', 'level_complete', 'level_fail'] } } } }],
   };
